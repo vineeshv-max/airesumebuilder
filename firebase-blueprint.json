@@ -1,0 +1,117 @@
+{
+  "entities": {
+    "User": {
+      "title": "User",
+      "description": "User profile information",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "description": "The unique identifier of the user" },
+        "email": { "type": "string", "description": "User's email address" },
+        "displayName": { "type": "string", "description": "User's display name" },
+        "photoURL": { "type": "string", "description": "User's avatar URL" },
+        "role": { "type": "string", "enum": ["user", "admin"], "description": "System role" },
+        "subscriptionPlan": { "type": "string", "enum": ["free", "premium"], "description": "The current billing plan of the user" },
+        "credits": { "type": "integer", "description": "Available AI credits for resume generation" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "When the user was registered" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "When the profile was last updated" }
+      },
+      "required": ["uid", "email", "role", "subscriptionPlan", "credits", "createdAt"]
+    },
+    "Resume": {
+      "title": "Resume",
+      "description": "A structured resume document owned by a user",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "description": "Resume unique identifier" },
+        "userId": { "type": "string", "description": "Owner user UID reference" },
+        "title": { "type": "string", "description": "Name of this resume (e.g., Software Engineer Resume)" },
+        "templateId": { "type": "string", "description": "Design template selected (e.g., modern, minimal, tech)" },
+        "themeColor": { "type": "string", "description": "Hex value or CSS class of the theme color" },
+        "fontFamily": { "type": "string", "description": "Selected font family name" },
+        "fontSize": { "type": "string", "description": "Base font size (small, medium, large)" },
+        "personalInfo": { "type": "object", "description": "Personal and contact details" },
+        "education": { "type": "array", "description": "List of degrees and educational institutions" },
+        "experience": { "type": "array", "description": "List of professional job experiences" },
+        "skills": { "type": "array", "description": "List of professional skills" },
+        "projects": { "type": "array", "description": "List of key projects with bullet descriptions" },
+        "certificates": { "type": "array", "description": "Licenses, certifications, or courses" },
+        "languages": { "type": "array", "description": "Languages spoken" },
+        "achievements": { "type": "array", "description": "Notable achievements or honors" },
+        "interests": { "type": "array", "description": "Hobbies or interest tags" },
+        "references": { "type": "array", "description": "Professional references" },
+        "summary": { "type": "string", "description": "AI-generated or custom professional summary" },
+        "score": { "type": "integer", "description": "ATS score from 0 to 100" },
+        "isPublished": { "type": "boolean", "description": "Whether the resume is published as a portfolio" },
+        "portfolioUrl": { "type": "string", "description": "Custom slug for the user's online portfolio website" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Creation timestamp" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Last updated timestamp" }
+      },
+      "required": ["id", "userId", "title", "templateId", "themeColor", "fontFamily", "createdAt", "updatedAt"]
+    },
+    "Download": {
+      "title": "Download",
+      "description": "Log of resume downloads",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "description": "Log unique ID" },
+        "userId": { "type": "string", "description": "User who initiated download" },
+        "resumeId": { "type": "string", "description": "Downloaded resume reference" },
+        "format": { "type": "string", "enum": ["pdf", "json"], "description": "Format downloaded" },
+        "timestamp": { "type": "string", "format": "date-time", "description": "Timestamp of action" }
+      },
+      "required": ["id", "userId", "resumeId", "format", "timestamp"]
+    },
+    "Feedback": {
+      "title": "Feedback",
+      "description": "User feedback and issue reports",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "userId": { "type": "string" },
+        "email": { "type": "string" },
+        "message": { "type": "string" },
+        "rating": { "type": "integer" },
+        "timestamp": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "userId", "email", "message", "timestamp"]
+    },
+    "Payment": {
+      "title": "Payment",
+      "description": "Payment or subscription logs",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "userId": { "type": "string" },
+        "amount": { "type": "number" },
+        "currency": { "type": "string" },
+        "plan": { "type": "string" },
+        "status": { "type": "string", "enum": ["success", "failed", "pending"] },
+        "provider": { "type": "string", "enum": ["stripe", "razorpay"] },
+        "timestamp": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "userId", "amount", "currency", "plan", "status", "timestamp"]
+    }
+  },
+  "firestore": {
+    "users/{userId}": {
+      "schema": { "$ref": "User" },
+      "description": "User profile document"
+    },
+    "users/{userId}/resumes/{resumeId}": {
+      "schema": { "$ref": "Resume" },
+      "description": "User resume document"
+    },
+    "downloads/{downloadId}": {
+      "schema": { "$ref": "Download" },
+      "description": "PDF download analytics"
+    },
+    "feedback/{feedbackId}": {
+      "schema": { "$ref": "Feedback" },
+      "description": "User feedback collection"
+    },
+    "users/{userId}/payments/{paymentId}": {
+      "schema": { "$ref": "Payment" },
+      "description": "Subscription payment history"
+    }
+  }
+}

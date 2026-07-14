@@ -1,0 +1,6 @@
+{
+  "name": "AI Resume Builder",
+  "description": "A professional AI-powered resume builder with modern templates, PDF export, automated portfolios, and subscription services.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

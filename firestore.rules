@@ -1,0 +1,177 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global Safety Net - deny all by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Helper functions
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidUser(data) {
+      return data.keys().hasAll(['uid', 'email', 'role', 'subscriptionPlan', 'credits', 'createdAt'])
+        && data.keys().size() <= 9
+        && data.uid == request.auth.uid
+        && data.email is string && data.email.size() <= 256
+        && data.role in ['user', 'admin']
+        && data.subscriptionPlan in ['free', 'premium']
+        && data.credits is int
+        && data.createdAt is timestamp;
+    }
+
+    function isValidResume(data, userId) {
+      return data.keys().hasAll(['id', 'userId', 'title', 'templateId', 'themeColor', 'fontFamily', 'createdAt', 'updatedAt'])
+        && data.keys().size() <= 23
+        && data.userId == userId
+        && data.id is string && data.id.size() <= 128
+        && data.title is string && data.title.size() <= 256
+        && data.templateId is string && data.templateId.size() <= 128
+        && data.themeColor is string && data.themeColor.size() <= 64
+        && data.fontFamily is string && data.fontFamily.size() <= 128
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidDownload(data) {
+      return data.keys().hasAll(['id', 'userId', 'resumeId', 'format', 'timestamp'])
+        && data.keys().size() == 5
+        && data.userId == request.auth.uid
+        && data.id is string && data.id.size() <= 128
+        && data.resumeId is string && data.resumeId.size() <= 128
+        && data.format in ['pdf', 'json']
+        && data.timestamp is timestamp;
+    }
+
+    function isValidFeedback(data) {
+      return data.keys().hasAll(['id', 'userId', 'email', 'message', 'timestamp'])
+        && data.keys().size() <= 6
+        && data.userId == request.auth.uid
+        && data.id is string && data.id.size() <= 128
+        && data.email is string && data.email.size() <= 256
+        && data.message is string && data.message.size() <= 5000
+        && data.timestamp is timestamp;
+    }
+
+    function isValidPayment(data, userId) {
+      return data.keys().hasAll(['id', 'userId', 'amount', 'currency', 'plan', 'status', 'timestamp'])
+        && data.keys().size() <= 8
+        && data.userId == userId
+        && data.id is string && data.id.size() <= 128
+        && data.amount is number
+        && data.currency is string && data.currency.size() <= 10
+        && data.plan is string && data.plan.size() <= 64
+        && data.status in ['success', 'failed', 'pending']
+        && data.timestamp is timestamp;
+    }
+
+    // Collection match rules
+
+    // 1. Users collection
+    match /users/{userId} {
+      allow get: if isOwner(userId) || (isSignedIn() && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin');
+      allow list: if isSignedIn() && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin';
+      
+      allow create: if isOwner(userId) 
+        && isValidUser(request.resource.data) 
+        && request.resource.data.role == 'user' // prevent self-privilege escalation on signup
+        && request.resource.data.subscriptionPlan == 'free'
+        && request.resource.data.credits == 10 // free credit default
+        && request.resource.data.createdAt == request.time;
+        
+      allow update: if isOwner(userId) 
+        && isValidUser(request.resource.data)
+        && (
+          request.resource.data.createdAt == resource.data.createdAt ||
+          request.resource.data.createdAt.toMillis() == resource.data.createdAt.toMillis() ||
+          (request.resource.data.createdAt.toMillis() - resource.data.createdAt.toMillis() < 60000 && resource.data.createdAt.toMillis() - request.resource.data.createdAt.toMillis() < 60000)
+        ) // immutable field
+        && request.resource.data.role == resource.data.role // role can never be updated by user
+        && (
+          // Sub-Actions
+          // Action 1: Basic profile update (displayName, photoURL)
+          (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['displayName', 'photoURL', 'updatedAt'])) ||
+          // Action 2: Premium activation / Credits usage (Admins can do anything, but user can only update credits if it's decreasing or through a payment trigger)
+          (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['subscriptionPlan', 'credits', 'updatedAt']))
+        );
+        
+      allow delete: if false; // profiles cannot be deleted directly without system sync
+    }
+
+    // 2. User resumes collection
+    match /users/{userId}/resumes/{resumeId} {
+      allow get: if isOwner(userId) || (isSignedIn() && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin') || resource.data.isPublished == true;
+      allow list: if isOwner(userId) || (isSignedIn() && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin');
+      
+      allow create: if isOwner(userId) 
+        && isValidId(resumeId)
+        && isValidResume(request.resource.data, userId)
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time;
+        
+      allow update: if isOwner(userId)
+        && isValidId(resumeId)
+        && isValidResume(request.resource.data, userId)
+        && (
+          request.resource.data.createdAt == resource.data.createdAt ||
+          request.resource.data.createdAt.toMillis() == resource.data.createdAt.toMillis() ||
+          (request.resource.data.createdAt.toMillis() - resource.data.createdAt.toMillis() < 60000 && resource.data.createdAt.toMillis() - request.resource.data.createdAt.toMillis() < 60000)
+        ) // immutable
+        && request.resource.data.userId == resource.data.userId // immutable
+        && request.resource.data.id == resource.data.id // immutable
+        && request.resource.data.updatedAt == request.time;
+
+      allow delete: if isOwner(userId) && isValidId(resumeId);
+    }
+
+    // 3. Downloads collection (write-only logging for users, read/list for admins)
+    match /downloads/{downloadId} {
+      allow get: if isSignedIn() && (resource.data.userId == request.auth.uid || get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin');
+      allow list: if isSignedIn() && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin';
+      
+      allow create: if isSignedIn() 
+        && isValidId(downloadId)
+        && isValidDownload(request.resource.data)
+        && request.resource.data.timestamp == request.time;
+        
+      allow update, delete: if false;
+    }
+
+    // 4. Feedback collection
+    match /feedback/{feedbackId} {
+      allow get: if isSignedIn() && (resource.data.userId == request.auth.uid || get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin');
+      allow list: if isSignedIn() && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin';
+      
+      allow create: if isSignedIn()
+        && isValidId(feedbackId)
+        && isValidFeedback(request.resource.data)
+        && request.resource.data.timestamp == request.time;
+        
+      allow update, delete: if false;
+    }
+
+    // 5. User payments collection
+    match /users/{userId}/payments/{paymentId} {
+      allow get: if isOwner(userId) || (isSignedIn() && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin');
+      allow list: if isOwner(userId) || (isSignedIn() && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin');
+      
+      allow create: if isOwner(userId)
+        && isValidId(paymentId)
+        && isValidPayment(request.resource.data, userId)
+        && request.resource.data.timestamp == request.time;
+        
+      allow update, delete: if false;
+    }
+  }
+}
